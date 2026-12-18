@@ -1,0 +1,100 @@
+from __future__ import annotations
+
+import threading
+
+from .curves import CurveStore
+from .polling import SynchronizedDualPoller
+from .simulator import SimulatedEcu
+
+
+class CurveApp:
+    def __init__(self, poller: SynchronizedDualPoller, store: CurveStore) -> None:
+        import tkinter as tk
+
+        self.poller = poller
+        self.store = store
+        self.root = tk.Tk()
+        self.root.title("Maserati Dual ECU Reader")
+        self.canvas = tk.Canvas(self.root, width=900, height=420, bg="white")
+        self.canvas.pack(fill=tk.BOTH, expand=True)
+        self.status = tk.Label(self.root, text="Starting synchronized polling...")
+        self.status.pack(fill=tk.X)
+        self._stop = threading.Event()
+        self._error: str | None = None
+        self.root.protocol("WM_DELETE_WINDOW", self.close)
+        threading.Thread(target=self._poll_loop, daemon=True).start()
+        self.root.after(100, self._draw)
+
+    def _poll_loop(self) -> None:
+        while not self._stop.is_set():
+            try:
+                reading = self.poller.poll_once()
+            except Exception as exc:
+                self._error = str(exc)
+                return
+            self.store.append(reading)
+            self._stop.wait(0.1)
+
+    def _draw(self) -> None:
+        if self._stop.is_set():
+            return
+        self.canvas.delete("all")
+        series = {ecu_id: self.store.series(ecu_id) for ecu_id in self.store.ecu_ids()}
+        if series:
+            self._draw_plot(series)
+        else:
+            self.canvas.create_text(450, 210, text="Waiting for synchronized data...")
+        if self._error:
+            self.status.config(text=f"Error: {self._error}")
+        else:
+            counts = ", ".join(f"{ecu_id}: {len(points)}" for ecu_id, points in series.items())
+            self.status.config(text=f"{self.store.parameter} | {counts or 'no samples'}")
+        self.root.after(100, self._draw)
+
+    def _draw_plot(self, series: dict[str, list[tuple[float, float]]]) -> None:
+        width = max(int(self.canvas.winfo_width()), 400)
+        height = max(int(self.canvas.winfo_height()), 300)
+        left, right, top, bottom = 60, width - 20, 20, height - 40
+        points = [point for values in series.values() for point in values]
+        if not points:
+            return
+        min_x = min(point[0] for point in points)
+        max_x = max(point[0] for point in points)
+        min_y = min(point[1] for point in points)
+        max_y = max(point[1] for point in points)
+        if max_x == min_x:
+            max_x = min_x + 1.0
+        if max_y == min_y:
+            max_y = min_y + 1.0
+        self.canvas.create_line(left, bottom, right, bottom, fill="black")
+        self.canvas.create_line(left, top, left, bottom, fill="black")
+        self.canvas.create_text(left, bottom + 20, text=f"{min_y:.2f}")
+        self.canvas.create_text(left, top, text=f"{max_y:.2f}")
+        colors = ("#d62728", "#1f77b4")
+        for index, (ecu_id, values) in enumerate(series.items()):
+            if len(values) < 2:
+                continue
+            coordinates: list[float] = []
+            for x, y in values:
+                px = left + (x - min_x) / (max_x - min_x) * (right - left)
+                py = bottom - (y - min_y) / (max_y - min_y) * (bottom - top)
+                coordinates.extend((px, py))
+            color = colors[index % len(colors)]
+            self.canvas.create_line(*coordinates, fill=color, width=2)
+            self.canvas.create_text(right - 80, top + 20 + index * 20, text=ecu_id, fill=color)
+
+    def close(self) -> None:
+        self._stop.set()
+        self.root.destroy()
+
+
+def run_simulation() -> None:
+    ecu_a = SimulatedEcu("ECU A", phase=0.0)
+    ecu_b = SimulatedEcu("ECU B", phase=1.0)
+    store = CurveStore("rpm")
+    poller = SynchronizedDualPoller(ecu_a, ecu_b)
+    try:
+        app = CurveApp(poller, store)
+        app.root.mainloop()
+    finally:
+        poller.close()

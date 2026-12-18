@@ -1,0 +1,17 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "maserati-ecu-reader"
+version = "0.1.0"
+description = "Synchronized dual-ECU reader framework with simulator and curve display"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["pyserial>=3.5"]
+
+[project.scripts]
+maserati-ecu-reader = "maserati_ecu_reader.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["maserati_ecu_reader*"]
