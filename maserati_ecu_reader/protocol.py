@@ -4,10 +4,6 @@ from abc import ABC, abstractmethod
 from typing import Protocol
 
 
-class ProtocolNotAvailableError(RuntimeError):
-    pass
-
-
 class EcuProtocol(Protocol):
     ecu_id: str
 
@@ -22,21 +18,45 @@ class SerialPort(Protocol):
     def read(self, size: int) -> bytes:
         ...
 
+    def reset_input_buffer(self) -> None:
+        ...
+
+    def flush(self) -> None:
+        ...
+
     def close(self) -> None:
         ...
 
 
 class PyserialPort:
-    def __init__(self, device: str, baudrate: int = 9600, timeout: float = 0.1) -> None:
+    def __init__(self, device: str, baudrate: int = 7680, timeout: float = 0.3) -> None:
         import serial
 
-        self._serial = serial.Serial(port=device, baudrate=baudrate, timeout=timeout)
+        self._serial = serial.Serial(
+            port=device,
+            baudrate=baudrate,
+            bytesize=serial.EIGHTBITS,
+            parity=serial.PARITY_NONE,
+            stopbits=serial.STOPBITS_ONE,
+            timeout=timeout,
+            dsrdtr=False,
+            rtscts=False,
+            xonxoff=False,
+        )
+        self._serial.dtr = False
+        self._serial.rts = False
 
     def write(self, data: bytes) -> int:
         return self._serial.write(data)
 
     def read(self, size: int) -> bytes:
         return self._serial.read(size)
+
+    def reset_input_buffer(self) -> None:
+        self._serial.reset_input_buffer()
+
+    def flush(self) -> None:
+        self._serial.flush()
 
     def close(self) -> None:
         self._serial.close()
@@ -53,10 +73,3 @@ class SerialEcu(ABC):
     @abstractmethod
     def read_once(self) -> dict[str, float]:
         ...
-
-
-class IAW04CSerialEcu(SerialEcu):
-    def read_once(self) -> dict[str, float]:
-        raise ProtocolNotAvailableError(
-            "IAW04C/40 protocol is not available; provide a protocol driver before real serial use."
-        )

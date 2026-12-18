@@ -5,8 +5,10 @@ import time
 from pathlib import Path
 
 from .curves import CurveStore
+from .iaw04c import IAW04CSerialEcu
 from .logbook import JsonlLogger
 from .polling import SynchronizedDualPoller
+from .protocol import PyserialPort
 from .simulator import SimulatedEcu
 
 
@@ -101,16 +103,36 @@ class CurveApp:
         self.root.destroy()
 
 
+def _run_headless(
+    poller: SynchronizedDualPoller,
+    logger: JsonlLogger,
+    cycles: int,
+    interval: float,
+) -> None:
+    for _ in range(cycles):
+        try:
+            reading = poller.poll_once()
+        except Exception as exc:
+            logger.log_error(exc)
+        else:
+            logger.log_reading(reading)
+        time.sleep(interval)
+
+
+def _run_gui(poller: SynchronizedDualPoller, logger: JsonlLogger) -> None:
+    store = CurveStore("rpm")
+    app = CurveApp(poller, store, logger)
+    app.root.mainloop()
+
+
 def run_simulation(log_file: str | Path) -> None:
     ecu_a = SimulatedEcu("ECU A", phase=0.0)
     ecu_b = SimulatedEcu("ECU B", phase=1.0)
-    store = CurveStore("rpm")
     poller = SynchronizedDualPoller(ecu_a, ecu_b)
     logger: JsonlLogger | None = None
     try:
         logger = JsonlLogger(log_file, ("ECU A", "ECU B"), "simulator-gui")
-        app = CurveApp(poller, store, logger)
-        app.root.mainloop()
+        _run_gui(poller, logger)
     finally:
         poller.close()
         if logger is not None:
@@ -121,16 +143,49 @@ def run_headless(log_file: str | Path, cycles: int = 10, interval: float = 0.1) 
     ecu_a = SimulatedEcu("ECU A", phase=0.0)
     ecu_b = SimulatedEcu("ECU B", phase=1.0)
     poller = SynchronizedDualPoller(ecu_a, ecu_b)
-    logger = JsonlLogger(log_file, ("ECU A", "ECU B"), "simulator-headless")
+    logger: JsonlLogger | None = None
     try:
-        for _ in range(cycles):
-            try:
-                reading = poller.poll_once()
-            except Exception as exc:
-                logger.log_error(exc)
-            else:
-                logger.log_reading(reading)
-            time.sleep(interval)
+        logger = JsonlLogger(log_file, ("ECU A", "ECU B"), "simulator-headless")
+        _run_headless(poller, logger, cycles, interval)
     finally:
         poller.close()
-        logger.close()
+        if logger is not None:
+            logger.close()
+
+
+def run_real(
+    port_a: str,
+    port_b: str,
+    log_file: str | Path,
+    headless: bool = False,
+    cycles: int = 10,
+    interval: float = 0.1,
+) -> None:
+    ecu_a: IAW04CSerialEcu | None = None
+    ecu_b: IAW04CSerialEcu | None = None
+    poller: SynchronizedDualPoller | None = None
+    logger: JsonlLogger | None = None
+    try:
+        ecu_a = IAW04CSerialEcu("ECU A", PyserialPort(port_a))
+        ecu_b = IAW04CSerialEcu("ECU B", PyserialPort(port_b))
+        logger = JsonlLogger(log_file, ("ECU A", "ECU B"), "real-iaw04k")
+        try:
+            ecu_a.read_identification()
+            ecu_b.read_identification()
+        except Exception as exc:
+            logger.log_error(exc)
+            raise
+        poller = SynchronizedDualPoller(ecu_a, ecu_b)
+        if headless:
+            _run_headless(poller, logger, cycles, interval)
+        else:
+            _run_gui(poller, logger)
+    finally:
+        if poller is not None:
+            poller.close()
+        if logger is not None:
+            logger.close()
+        if ecu_a is not None:
+            ecu_a.close()
+        if ecu_b is not None:
+            ecu_b.close()

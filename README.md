@@ -8,6 +8,7 @@ Python-Werkzeug zur parallelen, synchronisierten Auslesung von zwei ECUs über C
 - Synchronisierte Parallelabfrage über eine gemeinsame Startbarriere
 - Live-Kurvendarstellung mit tkinter
 - Simulator für zwei Magneti-Marelli-IAW04C/40-ECUs
+- Read-only-Serielltreiber auf Basis des IAW-04K.P8-Protokolls
 - Vollständige JSONL-Logs mit allen Parametern, Fehlern und Zeitstempeln
 - Log-Analyse mit Statistik, Synchronisationswerten und Verbesserungsvorschlägen
 
@@ -42,4 +43,13 @@ python -m unittest discover -s tests -v
 
 ## Reale ECUs
 
-Beide Steuergeräte sind als **Magneti Marelli IAW04C/40** identifiziert. Für diesen Typ ist kein öffentliches Diagnoseprotokoll bekannt. Der reale serielle Treiber ist daher noch nicht implementiert; `--port-a` und `--port-b` werden deshalb mit einer klaren Fehlermeldung abgelehnt. Die Protokoll-Schnittstelle befindet sich in `maserati_ecu_reader/protocol.py`.
+Beide Steuergeräte sind als **Magneti Marelli IAW04C/40** identifiziert. Der Read-only-Treiber verwendet das von IAW Scan 3 bestätigte **IAW-04K.P8-Profil** mit CH340/KKL 409.1 und 7680 Baud. Er liest Identifikation und Live-Daten und protokolliert zusätzlich die Rohbytes. Aktivtests, Anpassungen und das Löschen von Fehlercodes sind nicht enthalten.
+
+Zuerst eine ECU testen und die Verkabelung prüfen; nicht beide Kabel gleichzeitig an denselben Diagnosibus klemmen.
+
+```bash
+python -m maserati_ecu_reader --port-a COM3 --port-b COM4 --headless --cycles 10 --log-file logs/real.jsonl
+python -m maserati_ecu_reader --analyze logs/real.jsonl
+```
+
+Ohne `--headless` startet die Kurvenoberfläche. Die COM-Ports sind beispielsweise unter Windows `COM3` und `COM4`; unter Linux typischerweise `/dev/ttyUSB0` und `/dev/ttyUSB1`.
