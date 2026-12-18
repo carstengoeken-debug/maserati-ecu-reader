@@ -7,6 +7,7 @@ from pathlib import Path
 from .curves import CurveStore
 from .iaw04c import IAW04CSerialEcu
 from .logbook import JsonlLogger
+from .models import DualReading, EcuReading
 from .polling import SynchronizedDualPoller
 from .protocol import PyserialPort
 from .simulator import SimulatedEcu
@@ -189,3 +190,31 @@ def run_real(
             ecu_a.close()
         if ecu_b is not None:
             ecu_b.close()
+
+
+def run_single_real(port: str, log_file: str | Path, cycles: int = 10, interval: float = 0.1) -> None:
+    ecu: IAW04CSerialEcu | None = None
+    logger: JsonlLogger | None = None
+    try:
+        ecu = IAW04CSerialEcu("ECU A", PyserialPort(port))
+        logger = JsonlLogger(log_file, ("ECU A",), "real-iaw04k-single")
+        try:
+            ecu.read_identification()
+        except Exception as exc:
+            logger.log_error(exc)
+            raise
+        for _ in range(cycles):
+            try:
+                started_at = time.monotonic()
+                values = ecu.read_once()
+                finished_at = time.monotonic()
+                reading = EcuReading(ecu.ecu_id, values, started_at, finished_at)
+                logger.log_reading(DualReading(time.monotonic(), (reading,)))
+            except Exception as exc:
+                logger.log_error(exc)
+            time.sleep(interval)
+    finally:
+        if logger is not None:
+            logger.close()
+        if ecu is not None:
+            ecu.close()

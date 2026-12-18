@@ -14,7 +14,7 @@ def default_log_path() -> Path:
 
 
 class JsonlLogger:
-    def __init__(self, path: str | Path, ecu_ids: tuple[str, str], mode: str) -> None:
+    def __init__(self, path: str | Path, ecu_ids: tuple[str, ...], mode: str) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._file = self.path.open("a", encoding="utf-8")

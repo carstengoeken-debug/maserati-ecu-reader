@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 
 from .analysis import analyze_log, format_report
-from .app import run_headless, run_real, run_simulation
+from .app import run_headless, run_real, run_simulation, run_single_real
 from .logbook import default_log_path
 
 
@@ -15,6 +15,7 @@ def main() -> None:
     parser.add_argument("--interval", type=float, default=0.1, help="Delay between headless cycles")
     parser.add_argument("--log-file", help="JSONL log file")
     parser.add_argument("--analyze", metavar="LOGFILE", help="Analyze a JSONL log and exit")
+    parser.add_argument("--port", help="Single serial device for a read-only test")
     parser.add_argument("--port-a", help="Serial device for ECU A")
     parser.add_argument("--port-b", help="Serial device for ECU B")
     args = parser.parse_args()
@@ -26,6 +27,22 @@ def main() -> None:
             parser.error("--cycles must be at least 1")
         if args.interval < 0:
             parser.error("--interval must not be negative")
+    if args.port:
+        if args.simulate or args.port_a or args.port_b:
+            parser.error("--port cannot be combined with --simulate, --port-a or --port-b")
+        if not args.headless:
+            parser.error("--port currently requires --headless")
+        log_path = args.log_file or default_log_path()
+        print(f"Logging to {log_path}")
+        try:
+            run_single_real(args.port, log_path, args.cycles, args.interval)
+        except ImportError as exc:
+            parser.error(f"Missing serial dependency: {exc}")
+        except Exception as exc:
+            parser.error(str(exc))
+        print(f"Log written to {log_path}")
+        print(f"Analyze with: python -m maserati_ecu_reader --analyze {log_path}")
+        return
     if args.port_a or args.port_b:
         if not args.port_a or not args.port_b:
             parser.error("--port-a and --port-b must be provided together")

@@ -47,6 +47,15 @@ Beide Steuergeräte sind als **Magneti Marelli IAW04C/40** identifiziert. Der Re
 
 Zuerst eine ECU testen und die Verkabelung prüfen; nicht beide Kabel gleichzeitig an denselben Diagnosibus klemmen.
 
+Einzelner Port für den ersten Read-only-Test:
+
+```bash
+python -m maserati_ecu_reader --port COM3 --headless --cycles 5 --log-file logs/single.jsonl
+python -m maserati_ecu_reader --analyze logs/single.jsonl
+```
+
+Danach zwei ECUs mit zwei Ports:
+
 ```bash
 python -m maserati_ecu_reader --port-a COM3 --port-b COM4 --headless --cycles 10 --log-file logs/real.jsonl
 python -m maserati_ecu_reader --analyze logs/real.jsonl

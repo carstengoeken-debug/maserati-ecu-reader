@@ -15,4 +15,4 @@ class EcuReading:
 @dataclass(frozen=True)
 class DualReading:
     timestamp: float
-    readings: tuple[EcuReading, EcuReading]
+    readings: tuple[EcuReading, ...]
