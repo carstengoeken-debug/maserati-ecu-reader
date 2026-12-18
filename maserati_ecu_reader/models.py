@@ -8,6 +8,8 @@ from typing import Mapping
 class EcuReading:
     ecu_id: str
     values: Mapping[str, float]
+    started_at: float | None = None
+    finished_at: float | None = None
 
 
 @dataclass(frozen=True)

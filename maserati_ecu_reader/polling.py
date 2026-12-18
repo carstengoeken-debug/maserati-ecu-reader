@@ -19,15 +19,18 @@ class SynchronizedDualPoller:
     def poll_once(self) -> DualReading:
         barrier = threading.Barrier(3)
 
-        def read(ecu: EcuProtocol) -> dict[str, float]:
+        def read(ecu: EcuProtocol) -> EcuReading:
             barrier.wait(timeout=self._timeout)
-            return ecu.read_once()
+            started_at = time.monotonic()
+            values = ecu.read_once()
+            finished_at = time.monotonic()
+            return EcuReading(ecu.ecu_id, values, started_at, finished_at)
 
         futures = [self._executor.submit(read, ecu) for ecu in self._ecus]
         try:
             barrier.wait(timeout=self._timeout)
-            first = EcuReading(self._ecus[0].ecu_id, futures[0].result(timeout=self._timeout))
-            second = EcuReading(self._ecus[1].ecu_id, futures[1].result(timeout=self._timeout))
+            first = futures[0].result(timeout=self._timeout)
+            second = futures[1].result(timeout=self._timeout)
         except (threading.BrokenBarrierError, TimeoutError) as exc:
             for future in futures:
                 future.cancel()

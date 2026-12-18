@@ -1,18 +1,27 @@
 from __future__ import annotations
 
 import threading
+import time
+from pathlib import Path
 
 from .curves import CurveStore
+from .logbook import JsonlLogger
 from .polling import SynchronizedDualPoller
 from .simulator import SimulatedEcu
 
 
 class CurveApp:
-    def __init__(self, poller: SynchronizedDualPoller, store: CurveStore) -> None:
+    def __init__(
+        self,
+        poller: SynchronizedDualPoller,
+        store: CurveStore,
+        logger: JsonlLogger | None = None,
+    ) -> None:
         import tkinter as tk
 
         self.poller = poller
         self.store = store
+        self.logger = logger
         self.root = tk.Tk()
         self.root.title("Maserati Dual ECU Reader")
         self.canvas = tk.Canvas(self.root, width=900, height=420, bg="white")
@@ -29,10 +38,14 @@ class CurveApp:
         while not self._stop.is_set():
             try:
                 reading = self.poller.poll_once()
+                self.store.append(reading)
+                if self.logger is not None:
+                    self.logger.log_reading(reading)
             except Exception as exc:
                 self._error = str(exc)
+                if self.logger is not None:
+                    self.logger.log_error(exc)
                 return
-            self.store.append(reading)
             self._stop.wait(0.1)
 
     def _draw(self) -> None:
@@ -88,13 +101,36 @@ class CurveApp:
         self.root.destroy()
 
 
-def run_simulation() -> None:
+def run_simulation(log_file: str | Path) -> None:
     ecu_a = SimulatedEcu("ECU A", phase=0.0)
     ecu_b = SimulatedEcu("ECU B", phase=1.0)
     store = CurveStore("rpm")
     poller = SynchronizedDualPoller(ecu_a, ecu_b)
+    logger: JsonlLogger | None = None
     try:
-        app = CurveApp(poller, store)
+        logger = JsonlLogger(log_file, ("ECU A", "ECU B"), "simulator-gui")
+        app = CurveApp(poller, store, logger)
         app.root.mainloop()
     finally:
         poller.close()
+        if logger is not None:
+            logger.close()
+
+
+def run_headless(log_file: str | Path, cycles: int = 10, interval: float = 0.1) -> None:
+    ecu_a = SimulatedEcu("ECU A", phase=0.0)
+    ecu_b = SimulatedEcu("ECU B", phase=1.0)
+    poller = SynchronizedDualPoller(ecu_a, ecu_b)
+    logger = JsonlLogger(log_file, ("ECU A", "ECU B"), "simulator-headless")
+    try:
+        for _ in range(cycles):
+            try:
+                reading = poller.poll_once()
+            except Exception as exc:
+                logger.log_error(exc)
+            else:
+                logger.log_reading(reading)
+            time.sleep(interval)
+    finally:
+        poller.close()
+        logger.close()
